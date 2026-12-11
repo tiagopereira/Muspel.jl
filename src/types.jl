@@ -28,27 +28,92 @@ struct Atmosphere1D{
     electron_density::A
     hydrogen1_density::A  # neutral hydrogen across all levels
     proton_density::A
+    plasma_density::A
+end
+
+
+function Atmosphere1D(
+    nx::Int,
+    ny::Int,
+    nz::Int,
+    z::V,
+    temperature::A,
+    velocity_z::A,
+    electron_density::A,
+    hydrogen1_density::A,
+    proton_density::A
+) where {T, N, A<:AbstractArray{T,N}, V<:AbstractVector{T}}
+
+    # Default plasma density: zero field with same shape as proton density
+    plasma_density = similar(proton_density)
+    fill!(plasma_density, zero(eltype(proton_density)))
+
+    return Atmosphere1D{N,T,A,V}(
+        nx, ny, nz, z,
+        temperature,
+        velocity_z,
+        electron_density,
+        hydrogen1_density,
+        proton_density,
+        plasma_density
+    )
 end
 
 
 struct Atmosphere3D{
     T <: Real,
     A <: AbstractArray{T, 3},
-    V <:AbstractVector{T}
+    Z <: Union{AbstractVector{T}, AbstractArray{T,3}},
+    V <: AbstractVector{T}
 } <: AbstractAtmos3D{T}
     nx::Int64
     ny::Int64
     nz::Int64
     x::V
     y::V
-    z::V
+    z::Z                  # can be 1D or 3D
     temperature::A
     velocity_x::A
     velocity_y::A
     velocity_z::A
     electron_density::A
-    hydrogen1_density::A  # neutral hydrogen across all levels
+    hydrogen1_density::A
     proton_density::A
+    plasma_density::A
+end
+
+
+function Atmosphere3D(
+    nx::Int,
+    ny::Int,
+    nz::Int,
+    x::V,
+    y::V,
+    z::Z,
+    temperature::A,
+    velocity_x::A,
+    velocity_y::A,
+    velocity_z::A,
+    electron_density::A,
+    hydrogen1_density::A,
+    proton_density::A
+) where {T, A<:AbstractArray{T,3}, Z<:Union{AbstractVector{T},AbstractArray{T,3}}, V<:AbstractVector{T}}
+
+    plasma_density = similar(proton_density)
+    fill!(plasma_density, zero(eltype(proton_density)))
+
+    return Atmosphere3D{T,A,Z,V}(
+        nx, ny, nz,
+        x, y, z,
+        temperature,
+        velocity_x,
+        velocity_y,
+        velocity_z,
+        electron_density,
+        hydrogen1_density,
+        proton_density,
+        plasma_density
+    )
 end
 
 
@@ -95,6 +160,13 @@ function Base.getindex(a::AbstractAtmos1D, args...)
     )
 end
 
+@inline function slice_z(a::AbstractAtmos3D, iz, iy, ix)
+    if a.z isa AbstractVector
+        return a.z[iz]
+    else
+        return a.z[iz, iy, ix]
+    end
+end
 
 function Base.getindex(a::AbstractAtmos3D, i, j, k)
     iz, iy, ix = to_indices(a.temperature, (i, j, k))
@@ -111,7 +183,7 @@ function Base.getindex(a::AbstractAtmos3D, i, j, k)
             nz,
             a.x[ix],
             a.y[iy],
-            a.z[iz],
+            slice_z(a, iz, iy, ix),          # ← works for 1D or 3D z
             a.temperature[iz, iy, ix],
             a.velocity_x[iz, iy, ix],
             a.velocity_y[iz, iy, ix],
@@ -139,7 +211,7 @@ function Base.getindex(a::AbstractAtmos3D, i, j, k)
             nx = length(ix)
             ny = length(iy)
             nz = length(iz)
-            z = a.z[iz]
+            z = slice_z(a, iz, iy, ix)     # ← key fix
             vz = a.velocity_z[iz, iy, ix]
         end
         return Atmosphere1D(
@@ -221,6 +293,7 @@ struct AtomicModel{Nlevel, FloatT <: AbstractFloat, IntT <: Integer}
     nlines::IntT
     ncontinua::IntT
     Z::IntT
+    abundance::FloatT
     mass::FloatT
     χ::SVector{Nlevel, FloatT}  # Energy in J or aJ?
     g::SVector{Nlevel, IntT}
